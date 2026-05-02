@@ -65,7 +65,7 @@ class EpisodicDataset(torch.utils.data.Dataset):
             self.augment_images = False
         self.transformations = None
         a = self.__getitem__(0) # initialize self.is_sim and self.transformations
-        if len(a['image_top'].shape) == 4:
+        if 'image_top' in a and len(a['image_top'].shape) == 4:
             print("%"*40)
             print("There are three views: left, right, top")
         # is_sim indicates whether the data comes from a simulation environment.
@@ -113,7 +113,11 @@ class EpisodicDataset(torch.utils.data.Dataset):
             # qvel represents the robot's velocity (e.g., joint velocities) at the same timestamp.
             # get observation at start_ts only
             qpos = root['/observations/qpos'][start_ts]
-            qvel = root['/observations/qvel'][start_ts]
+            # qvel is optional (Meta-World sim data stores it; some datasets omit it)
+            if '/observations/qvel' in root:
+                qvel = root['/observations/qvel'][start_ts]
+            else:
+                qvel = np.zeros_like(qpos)
             image_dict = dict()
             for cam_name in self.camera_names:
                 image_dict[cam_name] = root[f'/observations/images/{cam_name}'][start_ts]
@@ -282,9 +286,9 @@ class LlavaPythiaProcess:
 
         images_all = torch.chunk(image, image.shape[0], dim=0)
         data_dict['image'] = images_all[0]
-        data_dict['image_r'] = images_all[1]
+        # single-camera datasets (e.g. Meta-World 'top' only): reuse same image for image_r
+        data_dict['image_r'] = images_all[1] if image.shape[0] >= 2 else images_all[0]
         if image.shape[0] == 3:
-
             data_dict['image_top'] = images_all[2]
         data_dict['state'] = sample['state']
         data_dict['action'] = sample['action']
@@ -335,8 +339,8 @@ def get_norm_stats(dataset_path_list):
     for dataset_path in dataset_path_list:
         try:
             with h5py.File(dataset_path, 'r') as root:
-                qpos = root['/observations/qpos'][()]
-                qvel = root['/observations/qvel'][()]
+                qpos   = root['/observations/qpos'][()]
+                qvel   = root['/observations/qvel'][()] if '/observations/qvel' in root else np.zeros_like(qpos)
                 action = root['/action'][()]
         except Exception as e:
             print(f'Error loading {dataset_path} in get_norm_stats')
